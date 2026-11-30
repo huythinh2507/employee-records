@@ -1,0 +1,170 @@
+@page "/import"
+@using EmployeeRecords.Core.Models
+@using EmployeeRecords.Core.Services
+@using EmployeeRecords.Core.Storage
+@using EmployeeRecords.Web.Services
+@inject IDocumentImportService Importer
+@inject IEmployeeService Employees
+@inject ILogger<Import> Logger
+
+<PageTitle>Import employees</PageTitle>
+
+<h1>Import from PDF or Excel</h1>
+
+<p class="muted">
+    Files are read in your browser. Scanned PDFs are read with OCR (Vietnamese), which takes a few seconds per page.
+    The table needs a header row with <b>Họ và tên</b> plus <b>Số CCCD</b> or <b>Chức vụ</b>. Check the rows below before saving.
+</p>
+
+<div class="toolbar">
+    <InputFile @key="_inputVersion" OnChange="FilesSelectedAsync" multiple accept="@Importer.AcceptAttribute" disabled="@_busy" />
+</div>
+
+@if (_progress is not null)
+{
+    <p class="progress">@_progress</p>
+}
+@foreach (var message in _errors)
+{
+    <p class="error">@message</p>
+}
+@if (_saved is not null)
+{
+    <p class="success">@_saved</p>
+}
+
+@foreach (var file in _files)
+{
+    <section class="preview">
+        <h2>@file.FileName <span class="muted small">@file.Rows.Count(r => r.Include) of @file.Rows.Count row(s) selected</span></h2>
+        @if (file.Rows.Count == 0)
+        {
+            <p class="error">No employee table found in this file.</p>
+        }
+        else
+        {
+            <table class="records edit">
+                <thead>
+                    <tr><th></th><th>Name</th><th>CCCD</th><th>Position</th><th>Document</th><th>Details</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in file.Rows)
+                    {
+                        <tr class="@(row.Include ? "" : "excluded")">
+                            <td><input type="checkbox" @bind="row.Include" /></td>
+                            <td><input @bind="row.Record.FullName" /></td>
+                            <td><input class="mono" @bind="row.Record.CitizenId" /></td>
+                            <td><input @bind="row.Record.Position" /></td>
+                            <td><input @bind="row.Record.DocumentTitle" /></td>
+                            <td>
+                                @foreach (var field in row.Record.Details)
+                                {
+                                    <div class="small"><span class="muted">@field.Label:</span> @field.Value</div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        <button class="secondary small" @onclick="() => _files.Remove(file)" disabled="@_busy">Discard file</button>
+    </section>
+}
+
+@if (_files.Any(f => f.Rows.Count > 0))
+{
+    <div class="toolbar">
+        <button @onclick="SaveAsync" disabled="@_busy">Save @SelectedCount record(s)</button>
+    </div>
+}
+
+@code {
+    private const int MaxFilesPerUpload = 20;
+
+    private readonly List<FilePreview> _files = [];
+    private readonly List<string> _errors = [];
+    private string? _progress;
+    private string? _saved;
+    private bool _busy;
+    private int _inputVersion;
+
+    private int SelectedCount => _files.Sum(f => f.Rows.Count(r => r.Include));
+
+    private async Task FilesSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _errors.Clear();
+        _saved = null;
+        if (e.FileCount > MaxFilesPerUpload)
+        {
+            _errors.Add($"Select at most {MaxFilesPerUpload} files at a time.");
+            return;
+        }
+
+        _busy = true;
+        var progress = new Progress<string>(message => { _progress = message; StateHasChanged(); });
+
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(MaxFilesPerUpload))
+            {
+                try
+                {
+                    var preview = await Importer.ReadAsync(file, progress, CancellationToken.None);
+                    _files.Add(new FilePreview(preview.FileName, preview.Records.Select(r => new DraftRow(r)).ToList()));
+                }
+                catch (UnsupportedFileException ex)
+                {
+                    _errors.Add(ex.Message);
+                }
+                catch (JSException ex)
+                {
+                    Logger.LogError(ex, "Reading PDF failed");
+                    _errors.Add($"{file.Name}: the PDF could not be read. It may be damaged or password protected.");
+                }
+                catch (IOException ex)
+                {
+                    Logger.LogError(ex, "Reading upload failed");
+                    _errors.Add($"{file.Name}: the file could not be read.");
+                }
+            }
+        }
+        finally
+        {
+            _progress = null;
+            _busy = false;
+            _inputVersion++;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _errors.Clear();
+        try
+        {
+            var records = _files.SelectMany(f => f.Rows).Where(r => r.Include).Select(r => r.Record).ToList();
+            var result = await Employees.SaveAsync(records);
+            _saved = $"Saved {result.Added} new record(s)."
+                + (result.Duplicates > 0 ? $" {result.Duplicates} already existed." : "")
+                + (result.Skipped > 0 ? $" {result.Skipped} skipped (no name)." : "");
+            _files.Clear();
+        }
+        catch (EmployeeStorageException ex)
+        {
+            Logger.LogError(ex, "Saving imported records failed");
+            _errors.Add(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed record FilePreview(string FileName, List<DraftRow> Rows);
+
+    private sealed class DraftRow(EmployeeRecord record)
+    {
+        public EmployeeRecord Record { get; } = record;
+        public bool Include { get; set; } = true;
+    }
+}
