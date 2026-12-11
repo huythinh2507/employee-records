@@ -5,7 +5,6 @@
 @implements IDisposable
 @inject IEmployeeService Employees
 @inject IFileSaver FileSaver
-@inject IJSRuntime JS
 @inject ILogger<Search> Logger
 
 <PageTitle>Search employees</PageTitle>
@@ -13,7 +12,7 @@
 <h1>Search employees</h1>
 
 <div class="toolbar">
-    <input class="search" type="search" placeholder="Name, CCCD, position, document… (accents optional)"
+    <input class="search" type="search" placeholder="Name, MNV, CCCD, position, document… (accents optional)"
            @bind="_query" @bind:event="oninput" @bind:after="QueryChangedAsync" />
     <button class="secondary" @onclick="ExportAsync" disabled="@_busy">Export JSON</button>
 </div>
@@ -33,30 +32,24 @@ else if (_result.TotalCount == 0)
 }
 else
 {
-    <p class="muted">@_result.TotalCount record(s) @(string.IsNullOrWhiteSpace(_query) ? "(newest first)" : "")</p>
+    <p class="muted">@_result.TotalCount employee(s)</p>
     <table class="records">
         <thead>
-            <tr><th>Name</th><th>CCCD</th><th>Position</th><th>Document</th><th>Details</th><th>Imported</th><th></th></tr>
+            <tr><th>MNV</th><th>Name</th><th>Position</th></tr>
         </thead>
         <tbody>
-            @foreach (var record in _result.Items)
+            @foreach (var person in _result.Items)
             {
                 <tr>
-                    <td><button class="link" title="Show all records for this person" @onclick="() => ShowPersonAsync(record)">@record.FullName</button></td>
-                    <td class="mono">@record.CitizenId</td>
-                    <td>@record.Position</td>
-                    <td>
-                        <div>@record.DocumentTitle</div>
-                        <div class="muted small">@record.SourceFile</div>
-                    </td>
-                    <td>
-                        @foreach (var field in record.Details)
+                    <td class="mono">
+                        @person.EmployeeCode
+                        @if (person.HasDuplicateId)
                         {
-                            <div class="small"><span class="muted">@field.Label:</span> @field.Value</div>
+                            <span class="warning-badge" title="@DuplicateTitle(person)">⚠ duplicate</span>
                         }
                     </td>
-                    <td class="small">@record.ImportedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
-                    <td><button class="danger small" @onclick="() => DeleteAsync(record)" disabled="@_busy">Delete</button></td>
+                    <td><button class="link" @onclick="() => _selected = person">@person.FullName</button></td>
+                    <td>@person.Position</td>
                 </tr>
             }
         </tbody>
@@ -69,6 +62,11 @@ else
     </div>
 }
 
+@if (_selected is not null)
+{
+    <PersonDialog Person="_selected" OnClose="() => _selected = null" OnSaved="() => LoadAsync()" />
+}
+
 @code {
     private const int PageSize = 50;
 
@@ -76,7 +74,8 @@ else
     private int _page = 1;
     private bool _busy;
     private string? _error;
-    private PagedResult<EmployeeRecord>? _result;
+    private PagedResult<EmployeeSummary>? _result;
+    private EmployeeSummary? _selected;
     private CancellationTokenSource? _searchCts;
 
     private int PageCount => _result is null ? 1 : Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)PageSize));
@@ -87,13 +86,6 @@ else
     {
         _page = 1;
         await LoadAsync(debounce: true);
-    }
-
-    private async Task ShowPersonAsync(EmployeeRecord record)
-    {
-        _query = string.IsNullOrWhiteSpace(record.CitizenId) ? record.FullName : record.CitizenId;
-        _page = 1;
-        await LoadAsync();
     }
 
     private async Task GoToPageAsync(int page)
@@ -113,7 +105,7 @@ else
         {
             if (debounce)
                 await Task.Delay(300, token);
-            var result = await Employees.SearchAsync(_query, _page, PageSize, token);
+            var result = await Employees.SearchPeopleAsync(_query, _page, PageSize, token);
             if (token.IsCancellationRequested)
                 return;
             _result = result;
@@ -129,27 +121,8 @@ else
         }
     }
 
-    private async Task DeleteAsync(EmployeeRecord record)
-    {
-        if (!await JS.InvokeAsync<bool>("confirm", $"Delete this record for {record.FullName}?"))
-            return;
-
-        _busy = true;
-        try
-        {
-            await Employees.DeleteAsync(record.Id);
-            await LoadAsync();
-        }
-        catch (EmployeeStorageException ex)
-        {
-            Logger.LogError(ex, "Delete failed for record {RecordId}", record.Id);
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
+    private static string DuplicateTitle(EmployeeSummary person) =>
+        $"This ID is used by {person.NameCount} different names: {string.Join(", ", person.Names)}";
 
     private async Task ExportAsync()
     {

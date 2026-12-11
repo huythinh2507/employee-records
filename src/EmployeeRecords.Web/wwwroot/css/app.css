@@ -195,3 +195,125 @@ tr.excluded { opacity: 0.45; }
 .error { color: var(--danger); }
 .success { color: var(--ok); }
 .progress { color: var(--accent); }
+
+.warning-badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    background: #fff4e5;
+    color: #b54708;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 0.75rem;
+    cursor: help;
+}
+
+.dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 8vh 1rem;
+    background: rgba(16, 24, 40, 0.45);
+    z-index: 900;
+}
+
+.dialog {
+    width: min(1280px, 100%);
+    max-height: 84vh;
+    overflow: auto;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgba(16, 24, 40, 0.2);
+    outline: none;
+}
+
+.dialog-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1rem 1.25rem 0.75rem;
+}
+
+.dialog-header h2 { margin: 0 0 0.2rem; }
+
+.tabs {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0 1.25rem;
+    border-bottom: 1px solid var(--line);
+}
+
+button.tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--muted);
+    padding: 0.5rem 0.75rem;
+}
+
+button.tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+
+.tab-panel { padding: 1.25rem; min-height: 10rem; }
+
+.table-scroll { overflow-x: auto; }
+
+table.salary th[scope=row] {
+    font-size: 0.9rem;
+    text-transform: none;
+    color: var(--ink);
+    background: #fafbfc;
+    white-space: nowrap;
+}
+
+table.salary .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.salary tr.total th, table.salary tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
+table.leave td.total { font-weight: 600; }
+
+.period-picker { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
+.period-picker select { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; }
+.months { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+
+button.month {
+    background: #fff;
+    color: var(--ink);
+    border-color: var(--line);
+    padding: 0.3rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+button.month.empty { color: var(--muted); }
+button.month.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+table.salary .sticky { position: sticky; left: 0; z-index: 1; }
+table.salary td { background: #fff; }
+
+.dialog-actions { display: flex; gap: 0.5rem; align-items: flex-start; }
+.dialog-message { margin: 0 1.25rem 0.75rem; }
+
+.identity-edit { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.identity-edit label { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--muted); gap: 0.2rem; }
+.identity-edit input {
+    font: inherit;
+    font-size: 0.95rem;
+    color: var(--ink);
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    width: 14rem;
+}
+.identity-edit input.mono { width: 10rem; }
+
+input.cell {
+    width: 7.5rem;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    padding: 0.2rem 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+}
+input.cell:focus, .identity-edit input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }

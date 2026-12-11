@@ -1,0 +1,390 @@
+@using EmployeeRecords.Core.Models
+@using EmployeeRecords.Core.Payroll
+@using EmployeeRecords.Core.Services
+@using EmployeeRecords.Core.Storage
+@inject IEmployeeService Employees
+@inject ILogger<PersonDialog> Logger
+
+<div class="dialog-backdrop" @onclick="BackdropClicked">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="person-dialog-title"
+         tabindex="-1" @ref="_dialog" @onclick:stopPropagation @onkeydown="OnKeyDown">
+        <header class="dialog-header">
+            @if (_editing)
+            {
+                <div class="identity-edit">
+                    <label>Họ tên <input @bind="_editName" /></label>
+                    <label>MNV <input class="mono" @bind="_editCode" /></label>
+                    <label>CCCD <input class="mono" @bind="_editCitizenId" /></label>
+                    <label>Chức vụ <input @bind="_editPosition" /></label>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <h2 id="person-dialog-title">@_name</h2>
+                    <div class="muted small">
+                        <span class="mono">@(_code.Length > 0 ? $"MNV {_code}" : "No MNV")</span>
+                        @if (_citizenId.Length > 0)
+                        {
+                            <span> · CCCD <span class="mono">@_citizenId</span></span>
+                        }
+                        @if (_position.Length > 0)
+                        {
+                            <span> · @_position</span>
+                        }
+                    </div>
+                </div>
+            }
+            <div class="dialog-actions">
+                @if (_editing)
+                {
+                    <button @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Saving…" : "Save")</button>
+                    <button class="secondary" @onclick="CancelEdit" disabled="@_saving">Cancel</button>
+                }
+                else if (_records is not null)
+                {
+                    <button class="secondary" @onclick="StartEdit">Edit</button>
+                }
+                <button class="secondary" aria-label="Close" @onclick="Close" disabled="@_saving">✕</button>
+            </div>
+        </header>
+
+        @if (_saveError is not null)
+        {
+            <p class="error dialog-message">@_saveError</p>
+        }
+
+        <div class="tabs" role="tablist">
+            @foreach (var tab in Tabs)
+            {
+                <button role="tab" class="tab @(tab == _activeTab ? "active" : "")"
+                        aria-selected="@(tab == _activeTab)" @onclick="() => _activeTab = tab">@tab</button>
+            }
+        </div>
+
+        <div class="tab-panel" role="tabpanel">
+            @if (_loadError is not null)
+            {
+                <p class="error">@_loadError</p>
+            }
+            else if (_salary is null || _leave is null)
+            {
+                <p class="muted">Loading…</p>
+            }
+            else if (_activeTab == SalaryTab)
+            {
+                @if (_salary.Count == 0)
+                {
+                    <p class="muted">No salary records yet.</p>
+                }
+                else
+                {
+                    <div class="period-picker">
+                        <select aria-label="Year" @bind="_year">
+                            @foreach (var year in SalaryYears)
+                            {
+                                <option value="@year">@year</option>
+                            }
+                        </select>
+                        <div class="months" role="group" aria-label="Month">
+                            <button class="month @(_month is null ? "active" : "")" @onclick="() => _month = null">Cả năm</button>
+                            @for (var m = 1; m <= 12; m++)
+                            {
+                                var month = m;
+                                <button class="month @(_month == month ? "active" : "") @(HasSalary(month) ? "" : "empty")"
+                                        title="Tháng @month/@_year" @onclick="() => _month = month">T@(month)</button>
+                            }
+                        </div>
+                    </div>
+
+                    var columns = SalaryColumns();
+                    @if (columns.Count == 0)
+                    {
+                        <p class="muted">No salary for Tháng @_month/@_year.</p>
+                    }
+                    else
+                    {
+                        <div class="table-scroll">
+                            <table class="records salary">
+                                <thead>
+                                    <tr>
+                                        <th class="sticky"></th>
+                                        @foreach (var (header, record) in columns)
+                                        {
+                                            <th class="num" title="@record?.DocumentTitle">@header</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var column in SalarySheet.Columns)
+                                    {
+                                        <tr class="@(column == SalarySheet.Columns[^1] ? "total" : "")">
+                                            <th scope="row" class="sticky">@column.Label</th>
+                                            @foreach (var (_, record) in columns)
+                                            {
+                                                <td class="num">@Cell(record, column)</td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+                @if (_undatedSalaryCount > 0)
+                {
+                    <p class="muted small">@_undatedSalaryCount salary record(s) have no month in their title and are not shown.</p>
+                }
+            }
+            else if (_leave.Count == 0)
+            {
+                <p class="muted">No leave records yet.</p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table class="records salary leave">
+                        <thead>
+                            <tr>
+                                <th>Năm</th>
+                                @foreach (var column in LeaveSheet.Columns)
+                                {
+                                    <th class="num">@column.Label</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var (period, record) in _leave)
+                            {
+                                <tr>
+                                    <th scope="row">@period.Label</th>
+                                    @foreach (var column in LeaveSheet.Columns)
+                                    {
+                                        <td class="num @(column == LeaveSheet.Columns[^1] ? "total" : "")">@Cell(record, column)</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private const string SalaryTab = "Lương";
+    private static readonly string[] Tabs = [SalaryTab, "Nghỉ Phép"];
+
+    private string _activeTab = SalaryTab;
+    private ElementReference _dialog;
+    private string? _loadError;
+    private string? _saveError;
+
+    private string _name = "", _code = "", _citizenId = "", _position = "";
+    private List<EmployeeRecord>? _records;
+    private List<(SalaryMonth Month, EmployeeRecord Record)>? _salary;
+    private List<(PayPeriod Period, EmployeeRecord Record)>? _leave;
+    private int _undatedSalaryCount;
+    private int _year;
+    private int? _month;
+
+    private bool _editing;
+    private bool _saving;
+    private string _editName = "", _editCode = "", _editCitizenId = "", _editPosition = "";
+    private readonly Dictionary<(Guid RecordId, SheetColumn Column), string> _cellEdits = [];
+
+    [Parameter, EditorRequired] public EmployeeSummary Person { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        (_name, _code, _citizenId, _position) = (Person.FullName, Person.EmployeeCode, Person.CitizenId, Person.Position);
+        try
+        {
+            _records = (await Employees.GetPersonRecordsAsync(Person.PersonKey)).ToList();
+            Rebuild();
+            _year = SalaryYears.FirstOrDefault();
+        }
+        catch (EmployeeStorageException ex)
+        {
+            Logger.LogError(ex, "Loading records failed for {PersonKey}", Person.PersonKey);
+            _loadError = ex.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _dialog.FocusAsync();
+    }
+
+    private void Rebuild()
+    {
+        var records = _records ?? [];
+        var salary = records.Where(SalarySheet.IsSalaryRecord).Select(r => (Month: SalarySheet.Month(r), Record: r)).ToList();
+        _undatedSalaryCount = salary.Count(x => x.Month is null);
+        _salary = salary
+            .Where(x => x.Month is not null)
+            .Select(x => (x.Month!, x.Record))
+            .OrderByDescending(x => x.Record.ImportedAt)
+            .ToList();
+        _leave = records
+            .Where(LeaveSheet.IsLeaveRecord)
+            .Select(r => (Period: LeaveSheet.Period(r), Record: r))
+            .OrderByDescending(x => x.Period.SortKey)
+            .ThenByDescending(x => x.Record.ImportedAt)
+            .ToList();
+    }
+
+    private IEnumerable<int> SalaryYears =>
+        (_salary ?? []).Select(x => x.Month.Year).Distinct().OrderDescending();
+
+    private bool HasSalary(int month) =>
+        (_salary ?? []).Any(x => x.Month == new SalaryMonth(_year, month));
+
+    // A single month lists every record for it; the whole year shows the latest record per month.
+    private List<(string Header, EmployeeRecord? Record)> SalaryColumns()
+    {
+        var inYear = (_salary ?? []).Where(x => x.Month.Year == _year).ToList();
+        if (_month is int selected)
+            return inYear
+                .Where(x => x.Month.Month == selected)
+                .Select(x => ($"Tháng {selected:00}/{_year}", (EmployeeRecord?)x.Record))
+                .ToList();
+
+        return Enumerable.Range(1, 12)
+            .Select(m => ($"T{m}", inYear.Where(x => x.Month.Month == m).Select(x => x.Record).FirstOrDefault()))
+            .ToList();
+    }
+
+    private RenderFragment Cell(EmployeeRecord? record, SheetColumn column) => builder =>
+    {
+        if (record is null)
+        {
+            builder.AddContent(0, "–");
+            return;
+        }
+
+        var shown = NumberText.Format(column.ValueIn(record));
+        if (!_editing)
+        {
+            builder.AddContent(1, shown.Length > 0 ? shown : "–");
+            return;
+        }
+
+        var key = (record.Id, column);
+        builder.OpenElement(2, "input");
+        builder.AddAttribute(3, "class", "cell");
+        builder.AddAttribute(4, "aria-label", column.Label);
+        builder.AddAttribute(5, "value", _cellEdits.GetValueOrDefault(key, shown));
+        builder.AddAttribute(6, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => _cellEdits[key] = e.Value?.ToString() ?? ""));
+        builder.CloseElement();
+    };
+
+    private void StartEdit()
+    {
+        (_editName, _editCode, _editCitizenId, _editPosition) = (_name, _code, _citizenId, _position);
+        _cellEdits.Clear();
+        _saveError = null;
+        _editing = true;
+    }
+
+    private void CancelEdit()
+    {
+        _cellEdits.Clear();
+        _saveError = null;
+        _editing = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_records is null)
+            return;
+        if (string.IsNullOrWhiteSpace(_editName))
+        {
+            _saveError = "Họ tên cannot be empty.";
+            return;
+        }
+
+        var changed = BuildChanges(_records);
+        if (changed.Count == 0)
+        {
+            CancelEdit();
+            return;
+        }
+
+        _saving = true;
+        _saveError = null;
+        try
+        {
+            await Employees.UpdateAsync(changed.Values.ToList());
+            _records = _records.Select(r => changed.GetValueOrDefault(r.Id, r)).ToList();
+            (_name, _code, _citizenId, _position) = (_editName.Trim(), _editCode.Trim(), _editCitizenId.Trim(), _editPosition.Trim());
+            Rebuild();
+            _cellEdits.Clear();
+            _editing = false;
+            await OnSaved.InvokeAsync();
+        }
+        catch (EmployeeStorageException ex)
+        {
+            Logger.LogError(ex, "Saving {Count} record(s) failed for {PersonKey}", changed.Count, Person.PersonKey);
+            _saveError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private Dictionary<Guid, EmployeeRecord> BuildChanges(List<EmployeeRecord> records)
+    {
+        var changed = new Dictionary<Guid, EmployeeRecord>();
+        EmployeeRecord Working(EmployeeRecord original)
+        {
+            if (!changed.TryGetValue(original.Id, out var copy))
+                changed[original.Id] = copy = Copy(original);
+            return copy;
+        }
+
+        var identity = (_editName.Trim(), _editCode.Trim(), _editCitizenId.Trim(), _editPosition.Trim());
+        if (identity != (_name, _code, _citizenId, _position))
+        {
+            foreach (var record in records)
+            {
+                var copy = Working(record);
+                (copy.FullName, copy.EmployeeCode, copy.CitizenId, copy.Position) = identity;
+            }
+        }
+
+        foreach (var ((recordId, column), typed) in _cellEdits)
+        {
+            var original = records.First(r => r.Id == recordId);
+            if (typed.Trim() != NumberText.Format(column.ValueIn(original)))
+                column.SetValueIn(Working(original), NumberText.Parse(typed));
+        }
+
+        return changed;
+    }
+
+    private static EmployeeRecord Copy(EmployeeRecord record) => new()
+    {
+        Id = record.Id,
+        FullName = record.FullName,
+        CitizenId = record.CitizenId,
+        EmployeeCode = record.EmployeeCode,
+        Position = record.Position,
+        DocumentTitle = record.DocumentTitle,
+        SourceFile = record.SourceFile,
+        ImportedAt = record.ImportedAt,
+        Details = [.. record.Details],
+    };
+
+    private Task BackdropClicked() => _editing ? Task.CompletedTask : Close();
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    private Task OnKeyDown(KeyboardEventArgs e) =>
+        e.Key == "Escape" && !_editing ? Close() : Task.CompletedTask;
+}

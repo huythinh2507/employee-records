@@ -13,7 +13,7 @@
 
 <p class="muted">
     Files are read in your browser. Scanned PDFs are read with OCR (Vietnamese), which takes a few seconds per page.
-    The table needs a header row with <b>Họ và tên</b> plus <b>Số CCCD</b> or <b>Chức vụ</b>. Check the rows below before saving.
+    The table needs a header row with <b>Họ và tên</b> plus <b>MNV</b>, <b>Số CCCD</b> or <b>Chức vụ</b>. Check the rows below before saving.
 </p>
 
 <div class="toolbar">
@@ -45,7 +45,7 @@
         {
             <table class="records edit">
                 <thead>
-                    <tr><th></th><th>Name</th><th>CCCD</th><th>Position</th><th>Document</th><th>Details</th></tr>
+                    <tr><th></th><th>Name</th><th>MNV</th><th>CCCD</th><th>Position</th><th>Document</th><th>Details</th></tr>
                 </thead>
                 <tbody>
                     @foreach (var row in file.Rows)
@@ -53,6 +53,7 @@
                         <tr class="@(row.Include ? "" : "excluded")">
                             <td><input type="checkbox" @bind="row.Include" /></td>
                             <td><input @bind="row.Record.FullName" /></td>
+                            <td><input class="mono" @bind="row.Record.EmployeeCode" /></td>
                             <td><input class="mono" @bind="row.Record.CitizenId" /></td>
                             <td><input @bind="row.Record.Position" /></td>
                             <td><input @bind="row.Record.DocumentTitle" /></td>

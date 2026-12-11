@@ -48,6 +48,74 @@ public class EmployeeServiceTests
     }
 
     [Fact]
+    public async Task SearchPeopleAsync_folds_query_and_caps_page_size()
+    {
+        await _service.SearchPeopleAsync("Đặng  Ngọc", page: 2, pageSize: 0);
+
+        var (terms, offset, limit) = _repository.LastPeopleSearch;
+        Assert.Equal(["dang", "ngoc"], terms);
+        Assert.Equal(1, offset);
+        Assert.Equal(1, limit);
+    }
+
+    [Fact]
+    public async Task GetPersonRecordsAsync_caps_the_number_of_records()
+    {
+        await _service.GetPersonRecordsAsync("mnv:112");
+
+        Assert.Equal(("mnv:112", EmployeeService.MaxPersonRecords), _repository.LastPersonLoad);
+    }
+
+    [Fact]
+    public async Task SaveAsync_keeps_employee_code_in_search_text_and_dedupe_key()
+    {
+        var withCode = Record("Trần Văn Một");
+        withCode.EmployeeCode = "112";
+
+        await _service.SaveAsync([withCode, Record("Trần Văn Một")]);
+
+        Assert.Equal(2, _repository.Stored.Count);
+        Assert.Contains("112", _repository.Stored[0].SearchText);
+    }
+
+    [Theory]
+    [InlineData("112", "", 2, true)]
+    [InlineData("", "001200000001", 2, true)]
+    [InlineData("112", "", 1, false)]
+    [InlineData("", "", 2, false)]
+    public void EmployeeSummary_flags_duplicate_id_only_when_an_id_has_several_names(string code, string citizenId, int nameCount, bool expected)
+    {
+        var person = new EmployeeSummary("key", code, citizenId, "Trần Văn Một", "", nameCount, []);
+
+        Assert.Equal(expected, person.HasDuplicateId);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_keeps_id_and_import_time_and_recomputes_keys()
+    {
+        var record = Record("Trần Văn Một");
+        record.ImportedAt = Now;
+        var before = EmployeeService.BuildDedupeKey(record);
+        record.FullName = "  Trần Văn Hai ";
+
+        await _service.UpdateAsync([record]);
+
+        var updated = Assert.Single(_repository.Updated);
+        Assert.Equal(record.Id, updated.Record.Id);
+        Assert.Equal(Now, updated.Record.ImportedAt);
+        Assert.Equal("Trần Văn Hai", updated.Record.FullName);
+        Assert.Contains("tran van hai", updated.SearchText);
+        Assert.NotEqual(before, updated.DedupeKey);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_rejects_a_record_without_a_name()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.UpdateAsync([Record(" ")]));
+        Assert.Empty(_repository.Updated);
+    }
+
+    [Fact]
     public void BuildDedupeKey_ignores_accent_and_case_differences()
     {
         var accented = Record("Trần Văn Một");
@@ -81,6 +149,22 @@ public class EmployeeServiceTests
             return Task.FromResult(new PagedResult<EmployeeRecord>([], 0));
         }
 
+        public (IReadOnlyList<string> Terms, int Offset, int Limit) LastPeopleSearch { get; private set; }
+
+        public Task<PagedResult<EmployeeSummary>> SearchPeopleAsync(IReadOnlyList<string> terms, int offset, int limit, CancellationToken cancellationToken)
+        {
+            LastPeopleSearch = (terms, offset, limit);
+            return Task.FromResult(new PagedResult<EmployeeSummary>([], 0));
+        }
+
+        public (string PersonKey, int Limit) LastPersonLoad { get; private set; }
+
+        public Task<IReadOnlyList<EmployeeRecord>> GetByPersonAsync(string personKey, int limit, CancellationToken cancellationToken)
+        {
+            LastPersonLoad = (personKey, limit);
+            return Task.FromResult<IReadOnlyList<EmployeeRecord>>([]);
+        }
+
         public Task<int> InsertNewAsync(IReadOnlyList<EmployeeRecordInsert> records, CancellationToken cancellationToken)
         {
             var added = 0;
@@ -90,6 +174,14 @@ public class EmployeeServiceTests
                 added++;
             }
             return Task.FromResult(added);
+        }
+
+        public List<EmployeeRecordInsert> Updated { get; } = [];
+
+        public Task UpdateAsync(IReadOnlyList<EmployeeRecordInsert> records, CancellationToken cancellationToken)
+        {
+            Updated.AddRange(records);
+            return Task.CompletedTask;
         }
 
         public Task DeleteAsync(Guid id, CancellationToken cancellationToken) => Task.CompletedTask;

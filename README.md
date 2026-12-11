@@ -18,7 +18,7 @@ A header row with a name column (`Họ và tên`, `Họ tên`, `Tên nhân viên
 
 ## Access warning
 
-The database policies in [supabase/migrations/0001_employee_records.sql](supabase/migrations/0001_employee_records.sql) let **anyone who has the site's URL read, add and delete records**, with no login. The records include CCCD numbers. To restrict access, add Supabase Auth and change the policies from `anon` to `authenticated`.
+The database policies in [supabase/migrations/](supabase/migrations/) let **anyone who has the site's URL read, add, edit and delete records**, with no login. The records include CCCD numbers and salaries. To restrict access, add Supabase Auth and change the policies from `anon` to `authenticated`.
 
 ## Project layout
 
@@ -32,7 +32,7 @@ supabase/migrations          database schema and row-level security policies
 
 ## Setup
 
-1. **Database**: run `supabase/migrations/0001_employee_records.sql` in the Supabase SQL editor.
+1. **Database**: run each file in `supabase/migrations/` in order (`0001_…`, then `0002_…`) in the Supabase SQL editor.
 2. **Repository variables** (Settings > Secrets and variables > Actions > Variables):
    - `SUPABASE_URL`: `https://<project-ref>.supabase.co`
    - `SUPABASE_PUBLISHABLE_KEY`: the project's publishable (anon) key. It is public by design. Never use the secret or service-role key or the database password here.

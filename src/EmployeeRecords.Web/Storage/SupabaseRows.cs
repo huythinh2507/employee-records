@@ -9,6 +9,7 @@ internal sealed class EmployeeRow
     [JsonPropertyName("id")] public Guid Id { get; set; }
     [JsonPropertyName("full_name")] public string FullName { get; set; } = "";
     [JsonPropertyName("citizen_id")] public string CitizenId { get; set; } = "";
+    [JsonPropertyName("employee_code")] public string EmployeeCode { get; set; } = "";
     [JsonPropertyName("position")] public string Position { get; set; } = "";
     [JsonPropertyName("document_title")] public string DocumentTitle { get; set; } = "";
     [JsonPropertyName("source_file")] public string SourceFile { get; set; } = "";
@@ -18,8 +19,10 @@ internal sealed class EmployeeRow
 
 internal sealed class EmployeeInsertRow
 {
+    [JsonPropertyName("id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? Id { get; set; }
     [JsonPropertyName("full_name")] public string FullName { get; set; } = "";
     [JsonPropertyName("citizen_id")] public string CitizenId { get; set; } = "";
+    [JsonPropertyName("employee_code")] public string EmployeeCode { get; set; } = "";
     [JsonPropertyName("position")] public string Position { get; set; } = "";
     [JsonPropertyName("document_title")] public string DocumentTitle { get; set; } = "";
     [JsonPropertyName("source_file")] public string SourceFile { get; set; } = "";
@@ -40,7 +43,19 @@ internal sealed class InsertedRow
     [JsonPropertyName("id")] public Guid Id { get; set; }
 }
 
+internal sealed class PersonRow
+{
+    [JsonPropertyName("person_key")] public string PersonKey { get; set; } = "";
+    [JsonPropertyName("employee_code")] public string EmployeeCode { get; set; } = "";
+    [JsonPropertyName("citizen_id")] public string CitizenId { get; set; } = "";
+    [JsonPropertyName("full_name")] public string FullName { get; set; } = "";
+    [JsonPropertyName("position")] public string Position { get; set; } = "";
+    [JsonPropertyName("name_count")] public int NameCount { get; set; }
+    [JsonPropertyName("names")] public List<string> Names { get; set; } = [];
+}
+
 [JsonSerializable(typeof(List<EmployeeRow>))]
+[JsonSerializable(typeof(List<PersonRow>))]
 [JsonSerializable(typeof(List<EmployeeInsertRow>))]
 [JsonSerializable(typeof(List<InsertedRow>))]
 internal sealed partial class SupabaseJsonContext : JsonSerializerContext;
@@ -52,6 +67,7 @@ internal static class EmployeeRowMapping
         Id = row.Id,
         FullName = row.FullName,
         CitizenId = row.CitizenId,
+        EmployeeCode = row.EmployeeCode,
         Position = row.Position,
         DocumentTitle = row.DocumentTitle,
         SourceFile = row.SourceFile,
@@ -59,10 +75,21 @@ internal static class EmployeeRowMapping
         Details = row.Details.Select(d => new RecordField(d.Label, d.Value)).ToList(),
     };
 
+    public static EmployeeSummary ToSummary(PersonRow row) =>
+        new(row.PersonKey, row.EmployeeCode, row.CitizenId, row.FullName, row.Position, row.NameCount, row.Names);
+
+    public static EmployeeInsertRow ToUpdateRow(EmployeeRecordInsert update)
+    {
+        var row = ToInsertRow(update);
+        row.Id = update.Record.Id;
+        return row;
+    }
+
     public static EmployeeInsertRow ToInsertRow(EmployeeRecordInsert insert) => new()
     {
         FullName = insert.Record.FullName,
         CitizenId = insert.Record.CitizenId,
+        EmployeeCode = insert.Record.EmployeeCode,
         Position = insert.Record.Position,
         DocumentTitle = insert.Record.DocumentTitle,
         SourceFile = insert.Record.SourceFile,
